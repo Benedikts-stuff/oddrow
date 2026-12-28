@@ -1,6 +1,4 @@
-<img src="https://huggingface.co/BNENGL/oddrow/resolve/main/logo.png" alt="OddRow logo" width="112">
-
-# OddRow: find the unusual rows in any table
+# <img src="https://huggingface.co/BNENGL/oddrow/resolve/main/logo.png" alt="" width="40" align="top"> OddRow: find the unusual rows in any table
 
 ![Three charts fill with normal readings of a pump: flow, temperature and power against speed. New readings then arrive one by one. Three of them are flagged and circled, one with too little flow, one too hot, one drawing too much power for its speed.](https://huggingface.co/BNENGL/oddrow/resolve/main/pump.gif)
 
