@@ -1,5 +1,5 @@
 """
-The three pictures of HOW_IT_WORKS.md, and a check of every formula in it.
+The pictures of HOW_IT_WORKS.md, and a check of every formula in it.
 
     pip install matplotlib && python docs/idea.py
 """
@@ -155,5 +155,104 @@ def training():
     fig.subplots_adjust(0, 0, 1, 1); fig.savefig(f"{ROOT}/docs/idea_training.png", dpi=180); plt.close(fig)
 
 
+def network():
+    """Section 4 written out step by step, compared with the released network. -> its parameters, part by part"""
+    import torch
+    from torch.nn.functional import softplus
+    from oddrow.estimator import load_model
+    from oddrow.features import evidence, standardise
+    net = load_model()
+    count = lambda *parts: sum(p.numel() for m in parts for p in m.parameters())
+    b = net.blocks[0]
+    size = {"input": count(net.inp), "labels": count(net.hint), "attention": count(b.beta, b.trust, b.q, b.k, b.v, b.out), "summary": count(b.glob),
+            "feed-forward": count(b.ff), "norms": count(b.n1, b.n2), "output": count(net.norm, net.head), "layers": len(net.blocks), "total": count(net)}
+    M, X = 200, np.random.default_rng(0).normal(size=(230, 5))                  # 200 reference rows, 30 further rows
+    Z, W, spec = standardise(X, M)
+    P, R, g = evidence(torch.tensor(Z)[None], torch.tensor(W)[None], torch.tensor([spec]), M)
+    label = torch.zeros(1, len(X), dtype=torch.long)
+    with torch.no_grad():
+        want = net(P, R, g, label, M)[0]
+        P, R = P[0], R[0]                                                       # (rows, 12, M) and (rows, 60)
+        rel = ((R - R[:M].mean(0)) / (R[:M].std(0) + .02)).clamp(-10, 10)
+        table = torch.cat([g[0], torch.zeros(1)]).expand(len(X), -1)            # nine facts, and the share of rows known to be normal
+        x = torch.cat([R, rel / 2, table], 1); assert x.shape[1] == 130
+        h = net.inp(x) + net.hint(label[0])
+        for b in net.blocks:
+            x = b.n1(h); heads = lambda a: a.view(len(a), 16, -1)
+            beta, q, k, v, t = heads(softplus(b.beta(x))), heads(b.q(x)), heads(b.k(x[:M])), heads(b.v(x[:M])), b.trust(x[:M])
+            l = -torch.einsum("ihc,icj->ihj", beta, P) + torch.einsum("ihd,jhd->ihj", q, k) / 8 ** .5 + t.T
+            l[range(M), :, range(M)] = -torch.inf                               # a row does not vouch for itself
+            f = l.logsumexp(-1) - np.log(M); A = l.softmax(-1)
+            o, L = torch.einsum("ihj,jhd->ihd", A, v).flatten(1), torch.einsum("ihj,jh->ih", A, f[:M])
+            r = ((f - f[:M].mean(0)) / (f[:M].std(0) + .1)).clamp(-12, 12)
+            u = torch.cat([o, f / 4, L / 4, r / 2], 1); assert u.shape[1] == 176
+            h = h + b.out(u)
+            h = h + b.glob(torch.cat([h[:M].mean(0), h[:M].std(0)]))
+            h = h + b.ff(b.n2(h))
+        assert (net.head(net.norm(h))[:, 0] - want).abs().max() < 1e-4
+    assert size["total"] == size["input"] + size["labels"] + size["output"] + size["layers"] * sum(size[p] for p in ("attention", "summary", "feed-forward", "norms"))
+    return size
+
+
+def architecture():
+    """The network from table to score, and one of its layers."""
+    from matplotlib.patches import Circle, FancyBboxPatch
+    fig, ax = plt.subplots(figsize=(10.6, 6.3)); ax.set(xlim=(0, 106), ylim=(63, 0)); ax.axis("off")
+    PALE, ROSE = "#DDEFE0", "#FBE5DF"
+
+    def box(x, y, w, h, title, *lines, fc=PALE, ec="none", col=INK, z=3):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1", fc=fc, ec=ec, lw=1.2, zorder=z))
+        top = y + h / 2 - 1.45 * len(lines)
+        ax.text(x + w / 2, top, title, ha="center", va="center", weight=700, size=12.5, color=col, zorder=z + 1)
+        for i, t in enumerate(lines):
+            ax.text(x + w / 2, top + 2.9 * (i + 1), t, ha="center", va="center", size=10.5, color=INK if fc != GREEN else PAPER, zorder=z + 1)
+
+    def arrow(*p, col=INK, head=True):
+        p = np.array(p, float)
+        ax.plot(*p[:-1].T, color=col, lw=1.5, solid_joinstyle="round", zorder=2)
+        ax.annotate("", p[-1], p[-2], arrowprops=dict(arrowstyle="-|>" if head else "-", color=col, lw=1.5, mutation_scale=13, shrinkA=0, shrinkB=0), zorder=2)
+
+    # from table to score
+    for i in range(6):
+        for j in range(4):
+            ax.add_patch(plt.Rectangle((2 + 3.3 * j, 3 + 2.3 * i + (i == 5) * 1.2), 3, 1.9, fc=MINT if i < 5 else RED, alpha=1 if i < 5 else .85, lw=0))
+    ax.text(8.5, 20.6, "reference rows", ha="center", va="center", size=10.5, color=FAINT)
+    ax.text(8.5, 23.1, "and a row to score", ha="center", va="center", size=10.5, color=RED)
+    box(22, 3, 25, 15.3, "Describe", "60 numbers per row", "12 distances to every", "reference row")
+    box(54, 3, 16, 8, "Embed", "60 → 128 numbers")
+    for k in (2, 1):
+        ax.add_patch(FancyBboxPatch((77 + k, 3 - .9 * k + 1), 15, 14.3, boxstyle="round,pad=0,rounding_size=1", fc=GREEN, ec=PAPER, lw=1.2, zorder=3 - .1 * k))
+    box(77, 4, 15, 14.3, "8 layers", "16 heads", fc=GREEN, ec=PAPER, col=PAPER)
+    box(97.5, 5.2, 7.5, 8, "Score", fc=ROSE, col=RED)
+    arrow((16.2, 9.2), (21.6, 9.2)); arrow((47, 7), (53.6, 7)); arrow((70, 7), (76.6, 7)); arrow((47, 15), (76.6, 15)); arrow((94, 9.2), (97.1, 9.2))
+    ax.text(61.8, 16.9, "the same distances for every layer", ha="center", va="center", size=10, color=FAINT)
+
+    ax.text(34.5, 20.6, "fixed formulas, nothing learned", ha="center", va="center", size=10, color=FAINT)
+
+    # one layer
+    ax.add_patch(FancyBboxPatch((1, 28), 104, 34, boxstyle="round,pad=0,rounding_size=1.2", fc="#F3F8F1", ec="#CFE3D2", lw=1.2, zorder=0))
+    for x in ((77.4, 1.6), (91.6, 104.4)):
+        ax.plot(x, [18.3, 28], color="#CFE3D2", lw=1.2, zorder=0)
+    ax.text(3, 31, "Inside one layer", va="center", weight=700, size=12.5)
+    ax.text(103, 31, "red: not in standard attention", ha="right", va="center", size=10, color=RED)
+    mid = 49.6
+    ax.text(3, 35.4, "row: 128 numbers", va="center", size=10.5)
+    arrow((16.8, 35.4), (84, 35.4), (84, mid - 1.6)); arrow((9, 37), (9, 42))
+    box(3, 42.4, 24, 14.4, "Compare", "distances, weighted", "+ content  q · k", "+ trust in the other row")
+    ax.text(30.3, mid - 1.5, "softmax", ha="center", va="center", size=9.5, color=FAINT)
+    for y, name, ask, n, col, fc in ((38.4, "Σ A · v", "What are the near rows like?", "128", INK, PALE), (46.4, "log Z", "How near are they?", "16 + 16", RED, ROSE),
+                                     (54.4, "Σ A · log Z", "How near are their neighbours?", "16", RED, ROSE)):
+        c = y + 3.2
+        arrow((27, mid), (33.2, mid), (33.2, c), (35.6, c), col=col); box(36, y, 28, 6.4, name, ask, fc=fc, col=col)
+        arrow((64, c), (70.4, c), (70.4, mid), (71.6, mid), col=col); ax.text(67.2, c - 1.3, n, ha="center", va="center", size=9.5, color=FAINT)
+    box(72, 45.4, 8.5, 8.4, "Linear", "176 → 128")
+    arrow((80.5, mid), (82.3, mid)); arrow((84, 55.6), (84, mid + 1.8)); box(76, 55.8, 16, 5, "Table summary")
+    arrow((85.6, mid), (87.6, mid)); box(88, 45.4, 9, 8.4, "MLP", "row by row"); arrow((97, mid), (98.4, mid))
+    arrow((86.4, mid), (86.4, 42.4), (100, 42.4), (100, mid - 1.6)); arrow((101.6, mid), (104.6, mid))
+    for x in (84, 100):
+        ax.add_patch(Circle((x, mid), 1.5, fc=PAPER, ec=INK, lw=1.4, zorder=4)); ax.text(x, mid, "+", ha="center", va="center", size=13, zorder=5)
+    fig.subplots_adjust(0, 0, 1, 1); fig.savefig(f"{ROOT}/docs/architecture.png", dpi=180); plt.close(fig)
+
+
 if __name__ == "__main__":
-    formulas(); print("log Z of rows A and B:", two_rows().round(2)); maps(); training()
+    formulas(); print("parameters:", network()); architecture(); print("log Z of rows A and B:", two_rows().round(2)); maps(); training()

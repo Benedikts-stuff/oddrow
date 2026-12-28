@@ -111,6 +111,19 @@ of the neighbours. A fixed bandwidth gives a kernel density, a very narrow one t
 comparison with the neighbours is a soft form of the local outlier factor. The network chooses distance and bandwidth for every
 row by itself. The result does not depend on the order or the scale of the columns.
 
+**Architecture.** A transformer over rows, without position or column embeddings. Every row attends to up to 1,024 reference rows.
+
+![Architecture. Top: a table with reference rows and a row to score is described by fixed formulas, 60 numbers per row and 12 distances to every reference row, then embedded, passed through 8 layers and turned into one score. Bottom, inside one layer: softmax over distances, content and trust gives the weighted values, log Z and log Z of the neighbours, which are mixed, added to the row and followed by an MLP.](docs/architecture.png)
+
+| Property | Value |
+|---|---|
+| Input per row | 60 numbers from fixed formulas, for any number of columns |
+| Input per pair of rows | 12 distances: 6 measures, linear and logarithmic |
+| Layers, width, heads | 8, 128, 16 |
+| MLP | 384, GELU, pre-norm |
+| Output | one score per row |
+| Parameters | 1,947,265, single precision, 7.8 MB |
+
 **Training.** A real outlier is usually a rare value of something you cannot see: fraud, disease, a defect. So we take a
 real public table, hide one column, make one of its values rare, and let the network find those rows. This gave
 13,523 tasks from 2,321 tables. Model selection used two separate development sets, never the test suites.

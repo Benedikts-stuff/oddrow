@@ -95,7 +95,62 @@ The same formula explains why a table that already contains outliers can work. I
 the mixture *(1 − π) p_normal + π p_rare* instead of *p_normal*. Ranking by *p_rare / mixture* gives exactly the same order as ranking
 by *p_rare / p_normal*. In theory nothing is lost. In practice the densities are only estimated, and it is harder.
 
-## 4. How much does each idea bring?
+## 4. The network, step by step
+
+![Architecture. Top: a table with reference rows and a row to score is described by fixed formulas, 60 numbers per row and 12 distances to every reference row. The 60 numbers are embedded into 128, pass through 8 layers with 16 heads and end in one score. The distances go into every layer. Bottom, inside one layer: distances, content and trust are compared, softmax gives three results, the weighted values, log Z, and log Z of the neighbours. A linear map brings them to 128 numbers, they are added to the row together with a summary of the table, and an MLP follows.](architecture.png)
+
+**1. Describe, nothing learned.** The columns are scaled with the mean and standard deviation of the reference rows. Each row then gets
+60 numbers that do not depend on how many columns there are: 15 on how unusual its cells are in their columns, the same 15 along the
+principal axes of the table, and its distance to near and not so near neighbours, 5 ranks in 6 measures. Each pair of a row and
+a reference row gets those 6 distances, linear and logarithmic, so 12 in total:
+
+| Distance | on |
+|---|---|
+| Euclidean, Manhattan | scaled values |
+| Euclidean | ranks mapped to a normal distribution |
+| Manhattan, share of clearly different cells | ranks |
+| Euclidean | scaled principal axes (close to the Mahalanobis distance) |
+
+**2. Embed.** An MLP turns each row into 128 numbers. It sees the 60 numbers as they are, once more relative to the reference rows, and
+10 facts about the table such as its size. A learned vector is added that says whether the row is unknown, known to be normal
+or a known outlier.
+
+**3. Eight layers.** Every layer attends from each row to the reference rows with the logits of section 2. A reference row does not see
+itself. The layer passes on three things: the usual weighted values, the density *f*, both as it is and relative to the
+whole table (*f̂*), and the density of the neighbours *L*:
+
+```math
+\begin{aligned}
+h_i &\leftarrow h_i + W \big[\, \textstyle\sum_j A_{ij} v_j,\; f_i,\; L_i,\; \hat f_i \,\big] \\
+h_i &\leftarrow h_i + G \big[\, \text{mean and spread of } h \text{ over the reference rows} \,\big] \\
+h_i &\leftarrow h_i + \text{MLP}(h_i)
+\end{aligned}
+```
+
+*W* and *G* are linear maps. Attention and MLP read each row after a layer norm, and *f*, *L* and *f̂* are multiplied by fixed factors of
+1/4 and 1/2, both left out here.
+
+**4. Score.** A last linear map turns the 128 numbers into one: the higher, the more unusual.
+
+| Part | Size | Parameters |
+|---|---|---|
+| Embedding | 130 → 384 → 128, plus 3 × 128 for the labels | 99,968 |
+| 8 × attention | 16 heads with 8 numbers each | 789,120 |
+| 8 × table summary | 256 → 128 | 263,168 |
+| 8 × MLP | 128 → 384 → 128, GELU | 790,528 |
+| 8 × two layer norms | 128 | 4,096 |
+| Output | layer norm, 128 → 1 | 385 |
+| **Total** | | **1,947,265** |
+
+Three things follow from this design:
+
+- **Any table fits.** Columns and rows have no numbering that the network could see, so to the network neither their order nor the
+  number of columns matters.
+- **New rows do not influence each other.** They only look at the reference rows, so each is scored as if it were alone.
+- **The time grows in proportion to the number of rows**, because there are at most 1,024 reference rows by default. They are processed
+  once, further rows only look at the result.
+
+## 5. How much does each idea bring?
 
 We have only early measurements, one run each with a small network (0.22 million parameters) on our development tables. Mean AUROC in %:
 
@@ -114,7 +169,7 @@ So far, real tables look like the larger step, and *log Z* helps mainly when the
 difference of 0.2 is too small to mean anything. One reason why the network copes without *log Z* is that it also receives the distances to its nearest
 neighbours as input. A proper comparison needs the full-size network and several runs.
 
-## 5. What is not new
+## 6. What is not new
 
 Kernel attention, density estimates and the local outlier factor are old, and pretrained networks for outlier detection existed
 before: [FoMo-0D](https://arxiv.org/abs/2409.05672), [OutFormer](https://arxiv.org/abs/2602.03018) and
