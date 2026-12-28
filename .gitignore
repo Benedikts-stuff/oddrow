@@ -1,0 +1,11 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+*.npz
+*.pt
+*.safetensors
+training/benchmarks/
+training/runs/

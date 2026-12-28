@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oddrow"
+version = "0.1.2"
+description = "Find unusual rows in any table with a small pretrained network. Drop-in replacement for IsolationForest."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "BNENGL" }]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["outlier detection", "anomaly detection", "tabular", "foundation model", "scikit-learn"]
+dependencies = ["torch>=2.4", "numpy", "scipy", "pandas>=2.0", "scikit-learn>=1.6", "safetensors", "huggingface_hub"]
+
+[project.urls]
+Homepage = "https://huggingface.co/BNENGL/oddrow"
+Source = "https://github.com/Benedikts-stuff/oddrow"
+Issues = "https://github.com/Benedikts-stuff/oddrow/issues"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["oddrow"]
