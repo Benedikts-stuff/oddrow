@@ -9,7 +9,9 @@ words in the charts were written by hand.*
 
 OddRow is a small pretrained network (1.95 million parameters, 7.8 MB) that finds outliers in tables it has never seen.
 Show it normal data and it flags new rows that do not fit. Give it a mixed table and it ranks the rows by how unusual they are.
-There is nothing to train and nothing to tune. It has the interface of scikit-learn's `IsolationForest`:
+There is nothing to train and nothing to tune. With clean reference data it was more accurate than
+[OutFormer](https://arxiv.org/abs/2602.03018), a pretrained network 23 times its size, on about two thirds of 1,502 public
+datasets ([results](#results)). It has the interface of scikit-learn's `IsolationForest`:
 
 ```diff
 - from sklearn.ensemble import IsolationForest
@@ -96,7 +98,28 @@ level with DTE-NP (p = 0.50) and k-NN (p = 0.20).
 | FoMo-0D | 79.9 | 0.03 |
 | IsolationForest | 75.8 | 0.0001 |
 
-OddRow and OutFormer are level here. We did not run OutFormer ourselves.
+OddRow and OutFormer are level here.
+
+**Direct comparison with OutFormer.** [OutFormer](https://arxiv.org/abs/2602.03018) is a pretrained network with 45.1 million
+parameters, 23 times as many as OddRow. We ran its published weights on the same rows, with clean reference data, which is what it
+was built for:
+
+| Suite | datasets | OddRow | OutFormer | OddRow better on | median difference | p |
+|---|---|---|---|---|---|---|
+| OddBench | 690 | 81.1 | 74.9 | 69% | +2.1 | < 0.0001 |
+| OvRBench | 755 | 76.8 | 72.1 | 67% | +2.1 | < 0.0001 |
+| ADBench | 57 | 83.8 | 82.2 | 54% | +0.6 | 0.21 |
+| **All** | 1,502 | 79.0 | 73.7 | 67% | +2.0 | < 0.0001 |
+
+OddRow is ahead on OddBench and OvRBench and level on ADBench. On half of the datasets the lead is below
+2.0 points or OutFormer is better, the larger gap between the means comes from the other half. Mean average precision over all datasets
+is 51.7 against 45.4. p is Holm-corrected over the five comparisons in this section.
+
+How we ran it: the evaluation script in [its repository](https://github.com/psorus/Outformer) is empty (commit 9ae83ca), so
+we followed the paper: mean over 50 contexts of up to 1,000 reference rows and 100 columns. On ADBench with the literature protocol
+our run gives 82.0, the paper 82.4, and OddRow 82.8 (level, p = 0.27). The paper averages k-NN and DTE-NP over five values
+of k. Computed that way (one seed), our OutFormer wins against them as often as in the paper, within 5 percentage points. The
+exception is DTE-NP on OvRBench, with 37% wins instead of 44%.
 
 **Known outliers as hints.** On our two development sets AUROC rises from 72.6 and 72.4 without labels to 88.0 and 83.6 with up
 to 5 known outliers. These sets were also used to select the model, so the numbers may be slightly optimistic.
@@ -145,6 +168,14 @@ python training/benchmark.py BNENGL/oddrow --suite adbench      # downloads abou
 
 The benchmark runs OddRow and the 14 classical detectors on the same rows and prints means, ranks and p-values. `--suite all` adds OddBench
 and OvRBench (another 2.7 GB). A GPU helps a lot.
+
+The comparison with OutFormer (downloads its weights, about 15 minutes per seed for OddBench on an RTX 3090):
+
+```bash
+python training/benchmark.py BNENGL/oddrow --suite oddbench --settings clean
+python training/outformer.py test ens oddbench clean 0          # last number: seed 0, 1 or 2
+python training/outformer.py summary ens
+```
 
 `training/` also holds the training code: `tasks.py` turns tables into exercises, `train.py` trains, `overlap.py` finds training
 tables that also occur in a test suite. The tables themselves are not included because their licences differ, so `train.py` does not
