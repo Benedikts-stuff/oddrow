@@ -1,6 +1,6 @@
 # <img src="https://huggingface.co/BNENGL/oddrow/resolve/main/logo.png" alt="" width="40" align="top"> OddRow: find the unusual rows in any table
 
-**[Try it in your browser](https://huggingface.co/spaces/BNENGL/oddrow)** with your own CSV file. There is nothing to install, and your table is not uploaded.
+Feel free to [try it in your browser](https://huggingface.co/spaces/BNENGL/oddrow) with a CSV of your own. It runs in the page, so your table is not uploaded.
 
 ![Three charts fill with normal readings of a pump: flow, temperature and power against speed. New readings then arrive one by one. Three of them are flagged and circled, one with too little flow, one too hot, one drawing too much power for its speed.](https://huggingface.co/BNENGL/oddrow/resolve/main/pump.gif)
 
@@ -9,11 +9,10 @@ random versions of this example (59 of the 60 faults are like that), OddRow and 
 16 false alarms in 1,140 normal readings. IsolationForest with the same `contamination` found none. The red numbers come from `model.explain`, the
 words in the charts were written by hand.*
 
-OddRow is a small pretrained network (1.95 million parameters, 7.8 MB) that finds outliers in tables it has never seen.
-Show it normal data and it flags new rows that do not fit. Give it a mixed table and it ranks the rows by how unusual they are.
-There is nothing to train and nothing to tune. With clean reference data it was more accurate than
-[OutFormer](https://arxiv.org/abs/2602.03018), a pretrained network 23 times its size, on about two thirds of 1,502 public
-datasets ([results](#results)). It has the interface of scikit-learn's `IsolationForest`:
+OddRow is a small pretrained network (1.95 million parameters, 7.8 MB) that looks for outliers in tables it has never seen.
+You can show it normal data and ask which new rows do not fit, or give it a mixed table and get the rows ranked by how unusual
+they are. It works best with normal data to compare with. [Results](#results) shows how it does next to other methods, and
+[Limits](#limits) where it does worse. If you already use scikit-learn's `IsolationForest`, trying it means changing two lines:
 
 ```diff
 - from sklearn.ensemble import IsolationForest
