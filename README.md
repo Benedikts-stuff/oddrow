@@ -1,5 +1,7 @@
 # <img src="https://huggingface.co/BNENGL/oddrow/resolve/main/logo.png" alt="" width="40" align="top"> OddRow: find the unusual rows in any table
 
+**[Try it in your browser](https://huggingface.co/spaces/BNENGL/oddrow)** with your own CSV file. There is nothing to install, and your table is not uploaded.
+
 ![Three charts fill with normal readings of a pump: flow, temperature and power against speed. New readings then arrive one by one. Three of them are flagged and circled, one with too little flow, one too hot, one drawing too much power for its speed.](https://huggingface.co/BNENGL/oddrow/resolve/main/pump.gif)
 
 *Made-up pump readings, real output of the model. No single value in the three faults shown leaves its normal range. Over 20
