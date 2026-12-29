@@ -1,4 +1,8 @@
-"""pytest -q tests      Runs offline if the weights are in this folder, otherwise they are downloaded once."""
+"""
+Run with: pytest -q tests
+
+Works offline if the weights are in this folder, otherwise they are downloaded once.
+"""
 import os
 import pickle
 
@@ -30,7 +34,8 @@ def cancer():
     """All benign cases plus 20 malignant ones."""
     X, y = load_breast_cancer(return_X_y=True)
     r = np.random.default_rng(0)
-    i = r.permutation(np.r_[np.where(y == 1)[0], r.choice(np.where(y == 0)[0], 20, replace=False)])
+    malignant = r.choice(np.where(y == 0)[0], 20, replace=False)
+    i = r.permutation(np.r_[np.where(y == 1)[0], malignant])
     return X[i], np.where(y[i] == 0, -1, 1)
 
 
@@ -38,11 +43,15 @@ def cancer():
 def orders():
     r = np.random.default_rng(0)
     n = 400
+    start = pd.Timestamp("2026-01-01")
     return pd.DataFrame({
-        "price": r.lognormal(3, 0.4, n), "country": r.choice(["DE", "FR", "IT"], n, p=[.6, .3, .1]),
-        "paid": r.random(n) < 0.7, "when": pd.Timestamp("2026-01-01") + pd.to_timedelta(r.integers(0, 90, n), "D"),
-        "day": (pd.Timestamp("2026-01-01") + pd.to_timedelta(r.integers(0, 90, n), "D")).strftime("%Y-%m-%d"),
-        "weight": np.where(r.random(n) < 0.1, np.nan, r.normal(5, 1, n))})
+        "price": r.lognormal(3, 0.4, n),
+        "country": r.choice(["DE", "FR", "IT"], n, p=[.6, .3, .1]),
+        "paid": r.random(n) < 0.7,
+        "when": start + pd.to_timedelta(r.integers(0, 90, n), "D"),
+        "day": (start + pd.to_timedelta(r.integers(0, 90, n), "D")).strftime("%Y-%m-%d"),
+        "weight": np.where(r.random(n) < 0.1, np.nan, r.normal(5, 1, n)),
+    })
 
 
 class Unlabelled(OddRow):
@@ -66,7 +75,8 @@ def test_replaces_isolation_forest(cancer):
         assert set(p) == {-1, 1} and abs((p == -1).mean() - 0.05) < 0.01
         assert np.allclose(m.decision_function(X), m.score_samples(X) - m.offset_)
         assert (m.predict(X) == p).all()
-        assert roc_auc_score(y, m.score_samples(X)) > 0.5      # direction only, accuracy is measured in the benchmark
+        # direction only, accuracy is measured in the benchmark
+        assert roc_auc_score(y, m.score_samples(X)) > 0.5
 
 
 def test_finds_obvious_outliers():
@@ -92,11 +102,14 @@ def test_clean_reference(cancer):
 
 def test_known_outliers_help():
     r = np.random.default_rng(1)
-    X = r.normal(size=(500, 6)); X[:25, 2] += 1.8
+    X = r.normal(size=(500, 6))
+    X[:25, 2] += 1.8
     truth = np.where(np.arange(500) < 25, -1, 1)
-    y = np.zeros(500); y[:5] = -1
-    a, b = new().fit(X).score_samples(X)[5:], new().fit(X, y).score_samples(X)[5:]
-    assert roc_auc_score(truth[5:], b) > roc_auc_score(truth[5:], a) + 0.05
+    y = np.zeros(500)
+    y[:5] = -1
+    without = new().fit(X).score_samples(X)[5:]
+    with_hints = new().fit(X, y).score_samples(X)[5:]
+    assert roc_auc_score(truth[5:], with_hints) > roc_auc_score(truth[5:], without) + 0.05
 
 
 def test_labels_in_the_wrong_convention_are_refused():
@@ -111,7 +124,8 @@ def test_mixed_dataframe(orders):
     m = new(random_state=0).fit(D)
     s = m.score_samples(D)
     assert np.isfinite(s).all() and s.argmin() == 7
-    assert np.isfinite(m.score_samples(D.assign(country="never seen", weight=np.nan).head(3))).all()
+    unseen = D.assign(country="never seen", weight=np.nan).head(3)
+    assert np.isfinite(m.score_samples(unseen)).all()
 
 
 def test_explanation_names_the_column(orders):
@@ -131,14 +145,16 @@ def test_dates_keep_their_precision():
 
 
 def test_more_rows_than_context():
-    X = np.random.default_rng(0).normal(size=(700, 4)); X[:5] += 7
-    m = new(context=256, bags=2, random_state=0).fit(X)
-    assert set(np.argsort(m.score_samples(X))[:5]) == set(range(5))
-    assert (new(context=256, bags=2, random_state=0).fit(X).score_samples(X) == m.score_samples(X)).all()
+    X = np.random.default_rng(0).normal(size=(700, 4))
+    X[:5] += 7
+    a, b = (new(context=256, bags=2, random_state=0).fit(X).score_samples(X) for _ in range(2))
+    assert set(np.argsort(a)[:5]) == set(range(5))
+    assert (a == b).all()
 
 
 def test_very_wide_table():
-    X = np.random.default_rng(0).normal(size=(60, 3000)); X[4] *= 3
+    X = np.random.default_rng(0).normal(size=(60, 3000))
+    X[4] *= 3
     assert new().fit(X).score_samples(X).argmin() == 4
 
 
@@ -153,12 +169,15 @@ def test_pipeline_clone_pickle(cancer):
 def test_processed_reference_is_reused_and_never_stale():
     r = np.random.default_rng(0)
     A, B, N = r.normal(size=(300, 4)), r.normal(size=(300, 4)) + 3, r.normal(size=(40, 4))
-    m = new().fit(A, np.ones(300))
+    clean = np.ones(300)
+    m = new().fit(A, clean)
     first = m.score_samples(N)
-    assert np.allclose(m.score_samples(N[7:8]), first[7], atol=1e-4)          # second call, one row
+    assert np.allclose(m.score_samples(N[7:8]), first[7], atol=1e-4)      # second call, one row
     assert np.allclose(pickle.loads(pickle.dumps(m)).score_samples(N), first, atol=1e-4)
-    assert np.allclose(new().fit(A, np.ones(300)).fit(B, np.ones(300)).score_samples(N),
-                       new().fit(B, np.ones(300)).score_samples(N), atol=1e-4)
-    assert not np.allclose(m.fit(B, np.ones(300)).score_samples(N), first, atol=1e-2)     # refitted, not remembered
-    before = m.score_samples(N)
-    assert not np.allclose(m.set_params(context=50).score_samples(N), before, atol=1e-4)  # neither after new settings
+
+    refitted = m.fit(B, clean).score_samples(N)
+    assert not np.allclose(refitted, first, atol=1e-2)
+    assert np.allclose(refitted, new().fit(B, clean).score_samples(N), atol=1e-4)
+
+    other_settings = m.set_params(context=50).score_samples(N)
+    assert not np.allclose(other_settings, refitted, atol=1e-4)
